@@ -161,7 +161,7 @@ Type 'help' for this message.
                 ),
                 last_login: u
                     .last_login
-                    .map(|d| d.format("%Y-%m-%d %H:%M").to_string())
+                    .map(|d| d.strftime("%Y-%m-%d %H:%M").to_string())
                     .unwrap_or_else(|| "Never".to_string()),
             })
             .collect();
@@ -186,10 +186,10 @@ Type 'help' for this message.
             role: user.role.to_string(),
             status: user.status.to_string(),
             display_name: user.settings.display_name.clone(),
-            created_at: user.created_at.format("%Y-%m-%d %H:%M:%S").to_string(),
+            created_at: user.created_at.strftime("%Y-%m-%d %H:%M:%S").to_string(),
             last_login: user
                 .last_login
-                .map(|d| d.format("%Y-%m-%d %H:%M:%S").to_string()),
+                .map(|d| d.strftime("%Y-%m-%d %H:%M:%S").to_string()),
             failed_attempts: user.failed_login_attempts,
             quota_used: user.quota.current_usage,
             quota_max: user.quota.max_mailbox_size,
@@ -418,8 +418,8 @@ Type 'help' for this message.
                     "email": u.email(),
                     "role": u.role.to_string(),
                     "status": u.status.to_string(),
-                    "created_at": u.created_at.to_rfc3339(),
-                    "last_login": u.last_login.map(|d| d.to_rfc3339()),
+                    "created_at": u.created_at.to_string(),
+                    "last_login": u.last_login.map(|d| d.to_string()),
                     "quota_used_bytes": u.quota.current_usage,
                     "quota_max_bytes": u.quota.max_mailbox_size,
                     "message_count": u.quota.current_messages,

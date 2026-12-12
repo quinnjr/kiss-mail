@@ -7,7 +7,7 @@ use crate::crypto::{CryptoError, CryptoManager, EncryptionMetadata};
 use crate::ldap::{LdapAuthResult, LdapClient};
 use crate::sso::SsoManager;
 use crate::users::{QuotaError, UserAccount, UserManager};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -26,7 +26,7 @@ pub struct Email {
     pub headers: Vec<(String, String)>,
     pub body: String,
     pub raw: String,
-    pub received_at: DateTime<Utc>,
+    pub received_at: Timestamp,
     pub size: usize,
     pub seen: bool,
     pub deleted: bool,
@@ -63,7 +63,7 @@ impl Email {
             headers,
             body,
             raw,
-            received_at: Utc::now(),
+            received_at: Timestamp::now(),
             size,
             seen: false,
             deleted: false,
@@ -395,7 +395,7 @@ pub struct Mailbox {
 fn next_uidvalidity(min: u32) -> u32 {
     use std::sync::atomic::{AtomicU32, Ordering};
     static LAST: AtomicU32 = AtomicU32::new(0);
-    let now = u32::try_from(Utc::now().timestamp()).unwrap_or(u32::MAX);
+    let now = u32::try_from(Timestamp::now().as_second()).unwrap_or(u32::MAX);
     let mut prev = LAST.load(Ordering::Relaxed);
     loop {
         let next = now.max(min).max(prev.saturating_add(1));
