@@ -12,7 +12,7 @@
 //! For email clients that don't support OAuth2, app passwords can be generated.
 
 use crate::config::env_nonempty;
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use reqwest::Client as HttpClient;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -568,11 +568,11 @@ pub struct AppPassword {
     /// Display name/label
     pub label: String,
     /// Created timestamp
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// Last used timestamp
-    pub last_used: Option<DateTime<Utc>>,
+    pub last_used: Option<Timestamp>,
     /// Expires at (optional)
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
     /// Allowed protocols (empty = all)
     pub allowed_protocols: Vec<String>,
 }
@@ -583,7 +583,7 @@ pub struct PendingAuth {
     /// PKCE verifier
     pub pkce_verifier: String,
     /// Created timestamp
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 /// OAuth2 token response
@@ -604,7 +604,7 @@ pub struct UserSsoData {
     /// App passwords
     pub app_passwords: Vec<AppPassword>,
     /// Last SSO login
-    pub last_sso_login: Option<DateTime<Utc>>,
+    pub last_sso_login: Option<Timestamp>,
 }
 
 /// SSO Manager
@@ -834,7 +834,7 @@ impl SsoManager {
         // Store pending auth state
         let pending = PendingAuth {
             pkce_verifier,
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
         };
 
         self.pending_auth
@@ -866,7 +866,7 @@ impl SsoManager {
             .ok_or_else(|| "Invalid or expired authorization state".to_string())?;
 
         // Check if expired (10 minute window)
-        if Utc::now() - pending.created_at > Duration::minutes(10) {
+        if Timestamp::now().duration_since(pending.created_at) > SignedDuration::from_mins(10) {
             self.pending_auth.write().await.remove(state);
             return Err("Authorization expired".to_string());
         }
@@ -993,7 +993,7 @@ impl SsoManager {
             user_data.provider = Some(provider.to_string());
             tracing::info!("Bound SSO identity ({}) to '{}'", provider, username);
         }
-        user_data.last_sso_login = Some(Utc::now());
+        user_data.last_sso_login = Some(Timestamp::now());
         drop(data);
 
         if let Err(e) = self.save_locked(&guard).await {
@@ -1128,9 +1128,10 @@ impl SsoManager {
             id: uuid::Uuid::new_v4().to_string(),
             password_hash,
             label: label.to_string(),
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
             last_used: None,
-            expires_at: expires_days.map(|d| Utc::now() + Duration::days(d as i64)),
+            expires_at: expires_days
+                .map(|d| Timestamp::now() + SignedDuration::from_hours(d as i64 * 24)),
             allowed_protocols: vec![],
         };
 
@@ -1189,7 +1190,7 @@ impl SsoManager {
         let username = username.as_str();
 
         // Snapshot candidate hashes under a short read lock.
-        let now = Utc::now();
+        let now = Timestamp::now();
         let candidates: Vec<(String, String)> = {
             let data = self.user_data.read().await;
             let Some(user_data) = data.get(username) else {
@@ -1244,7 +1245,7 @@ impl SsoManager {
             else {
                 return Ok(false);
             };
-            app_pw.last_used = Some(Utc::now());
+            app_pw.last_used = Some(Timestamp::now());
         }
         self.last_used_dirty
             .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -1385,7 +1386,7 @@ impl SsoManager {
 
     /// Clean up expired pending authorizations
     async fn cleanup_pending_auth(&self) {
-        let cutoff = Utc::now() - Duration::minutes(10);
+        let cutoff = Timestamp::now() - SignedDuration::from_mins(10);
         let mut pending = self.pending_auth.write().await;
         pending.retain(|_, v| v.created_at > cutoff);
     }
@@ -1403,9 +1404,9 @@ impl SsoManager {
 pub struct AppPasswordInfo {
     pub id: String,
     pub label: String,
-    pub created_at: DateTime<Utc>,
-    pub last_used: Option<DateTime<Utc>>,
-    pub expires_at: Option<DateTime<Utc>>,
+    pub created_at: Timestamp,
+    pub last_used: Option<Timestamp>,
+    pub expires_at: Option<Timestamp>,
 }
 
 /// SSO status
@@ -1619,7 +1620,7 @@ mod tests {
                     id: "id1".to_string(),
                     password_hash: hash,
                     label: "l".to_string(),
-                    created_at: Utc::now(),
+                    created_at: Timestamp::now(),
                     last_used: None,
                     expires_at: None,
                     allowed_protocols: vec![],
@@ -2058,7 +2059,7 @@ mod tests {
             .await
             .get_mut(&state)
             .unwrap()
-            .created_at = Utc::now() - Duration::minutes(11);
+            .created_at = Timestamp::now() - SignedDuration::from_mins(11);
         assert!(m.complete_auth("good", &state).await.is_err());
         assert!(!m.pending_auth.read().await.contains_key(&state));
         assert_eq!(idp.token_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
@@ -2407,7 +2408,7 @@ mod tests {
                     id: "id1".to_string(),
                     password_hash: hash_app_password("abcd").unwrap(),
                     label: "l".to_string(),
-                    created_at: Utc::now(),
+                    created_at: Timestamp::now(),
                     last_used: None,
                     expires_at: None,
                     allowed_protocols: vec![],
@@ -2428,13 +2429,13 @@ mod tests {
         {
             let mut data = m.user_data.write().await;
             let entry = data.get_mut("alice").unwrap();
-            entry.app_passwords[0].created_at = Utc::now() - Duration::days(1);
+            entry.app_passwords[0].created_at = Timestamp::now() - SignedDuration::from_hours(24);
             for i in 0..MAX_APP_PASSWORD_CANDIDATES {
                 entry.app_passwords.push(AppPassword {
                     id: format!("n{}", i),
                     password_hash: "not-a-phc-string".to_string(),
                     label: "n".to_string(),
-                    created_at: Utc::now(),
+                    created_at: Timestamp::now(),
                     last_used: None,
                     expires_at: None,
                     allowed_protocols: vec![],
@@ -2450,7 +2451,8 @@ mod tests {
         {
             let mut data = m.user_data.write().await;
             let entry = data.get_mut("alice").unwrap();
-            entry.app_passwords[1].expires_at = Some(Utc::now() - Duration::days(1));
+            entry.app_passwords[1].expires_at =
+                Some(Timestamp::now() - SignedDuration::from_hours(24));
         }
         assert!(
             m.verify_app_password("alice", &oldest, "imap")
