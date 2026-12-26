@@ -7,7 +7,7 @@ use argon2::{
     Argon2,
     password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString, rand_core::OsRng},
 };
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
@@ -138,7 +138,7 @@ pub struct UserQuota {
     /// Outgoing emails sent today
     pub outgoing_today: u32,
     /// Date of last outgoing count reset
-    pub outgoing_reset_date: DateTime<Utc>,
+    pub outgoing_reset_date: Timestamp,
 }
 
 impl Default for UserQuota {
@@ -151,7 +151,7 @@ impl Default for UserQuota {
             current_usage: 0,
             current_messages: 0,
             outgoing_today: 0,
-            outgoing_reset_date: Utc::now(),
+            outgoing_reset_date: Timestamp::now(),
         }
     }
 }
@@ -261,7 +261,7 @@ impl Default for UserSettings {
 /// Login history entry
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LoginRecord {
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub ip_address: String,
     pub protocol: String, // SMTP, IMAP, POP3
     pub success: bool,
@@ -286,22 +286,22 @@ pub struct UserAccount {
     /// User settings
     pub settings: UserSettings,
     /// Account creation timestamp
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// Last modification timestamp
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: Timestamp,
     /// Last successful login
-    pub last_login: Option<DateTime<Utc>>,
+    pub last_login: Option<Timestamp>,
     /// Failed login attempts since the last success (informational; lockout
     /// is enforced by the in-memory per-IP throttle)
     pub failed_login_attempts: u32,
     /// Last failed login attempt
-    pub last_failed_login: Option<DateTime<Utc>>,
+    pub last_failed_login: Option<Timestamp>,
     /// Login history (last N entries)
     pub login_history: Vec<LoginRecord>,
     /// Password change required on next login
     pub password_change_required: bool,
     /// Password last changed
-    pub password_changed_at: DateTime<Utc>,
+    pub password_changed_at: Timestamp,
     /// Allowed IP addresses (empty = all allowed)
     pub allowed_ips: Vec<String>,
     /// Account notes (admin only)
@@ -326,7 +326,7 @@ impl UserAccount {
     /// auth). Use this instead of a struct literal so new fields do not
     /// break callers (an empty hash never verifies).
     pub(crate) fn with_hash(username: String, password_hash: String, domain: String) -> Self {
-        let now = Utc::now();
+        let now = Timestamp::now();
 
         Self {
             username,
@@ -364,9 +364,9 @@ impl UserAccount {
     /// Install an already computed password hash.
     fn set_password_hash(&mut self, hash: String) {
         self.password_hash = hash;
-        self.password_changed_at = Utc::now();
+        self.password_changed_at = Timestamp::now();
         self.password_change_required = false;
-        self.updated_at = Utc::now();
+        self.updated_at = Timestamp::now();
     }
 
     /// Record a login attempt
@@ -378,7 +378,7 @@ impl UserAccount {
         failure_reason: Option<&str>,
     ) {
         let record = LoginRecord {
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             ip_address: ip.to_string(),
             protocol: protocol.to_string(),
             success,
@@ -397,11 +397,11 @@ impl UserAccount {
         // Failed attempts are only counted here for display; lockout is a
         // temporary per-(username, ip) throttle and never changes `status`.
         if success {
-            self.last_login = Some(Utc::now());
+            self.last_login = Some(Timestamp::now());
             self.failed_login_attempts = 0;
         } else {
             self.failed_login_attempts = self.failed_login_attempts.saturating_add(1);
-            self.last_failed_login = Some(Utc::now());
+            self.last_failed_login = Some(Timestamp::now());
         }
     }
 
@@ -1282,7 +1282,7 @@ fn migrate_legacy_lockouts(users: &mut HashMap<String, UserAccount>) -> usize {
 #[derive(Debug, Clone)]
 struct PasswordFields {
     hash: String,
-    changed_at: DateTime<Utc>,
+    changed_at: Timestamp,
     change_required: bool,
 }
 
@@ -1537,7 +1537,7 @@ impl UserManager {
             .ok_or_else(|| UserError::NotFound(username.clone()))?;
 
         update_fn(user);
-        user.updated_at = Utc::now();
+        user.updated_at = Timestamp::now();
 
         let updated = user.clone();
         drop(users);
@@ -1559,7 +1559,7 @@ impl UserManager {
     {
         {
             let mut users = self.users.write().await;
-            let now = Utc::now();
+            let now = Timestamp::now();
             for name in usernames {
                 if let Some(user) = users.get_mut(&canonical_username(name)) {
                     update_fn(user);
@@ -2094,7 +2094,7 @@ impl UserManager {
 
         let old_status = user.status;
         user.status = status;
-        user.updated_at = Utc::now();
+        user.updated_at = Timestamp::now();
 
         // Reset failed attempts if unlocking
         let unlocking = old_status == AccountStatus::Locked && status == AccountStatus::Active;
@@ -2148,7 +2148,7 @@ impl UserManager {
 
         let old_role = user.role;
         user.role = role;
-        user.updated_at = Utc::now();
+        user.updated_at = Timestamp::now();
 
         drop(users);
         self.save().await.map_err(io_to_user_error)?;
@@ -2195,7 +2195,7 @@ impl UserManager {
         user.quota.current_messages = current_messages;
         user.quota.outgoing_today = outgoing_today;
         user.quota.outgoing_reset_date = outgoing_reset_date;
-        user.updated_at = Utc::now();
+        user.updated_at = Timestamp::now();
 
         drop(users);
         self.save().await.map_err(io_to_user_error)?;
@@ -2304,6 +2304,33 @@ pub struct UserStats {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Accounts saved before the move from chrono to jiff stored RFC 3339
+    /// timestamps with nanoseconds and either a `Z` or `+00:00` offset.
+    #[test]
+    fn chrono_era_timestamps_still_load() {
+        let account = UserAccount::with_hash(
+            "olduser".to_string(),
+            "hash".to_string(),
+            "example.com".to_string(),
+        );
+        let mut value = serde_json::to_value(&account).unwrap();
+        value["created_at"] = "2025-06-01T12:34:56.123456789Z".into();
+        value["updated_at"] = "2025-06-01T12:34:56.123456789+00:00".into();
+        value["last_login"] = "2025-06-02T08:00:00+02:00".into();
+        let loaded: UserAccount = serde_json::from_value(value).unwrap();
+        assert_eq!(
+            loaded.created_at,
+            "2025-06-01T12:34:56.123456789Z"
+                .parse::<Timestamp>()
+                .unwrap()
+        );
+        assert_eq!(loaded.updated_at, loaded.created_at);
+        assert_eq!(
+            loaded.last_login,
+            Some("2025-06-02T06:00:00Z".parse::<Timestamp>().unwrap())
+        );
+    }
 
     #[test]
     fn test_password_hashing() {
@@ -3384,7 +3411,7 @@ mod tests {
                 .update_user("auto", |u| {
                     u.status = AccountStatus::Locked;
                     u.failed_login_attempts = 5;
-                    u.last_failed_login = Some(Utc::now());
+                    u.last_failed_login = Some(Timestamp::now());
                 })
                 .await
                 .unwrap();

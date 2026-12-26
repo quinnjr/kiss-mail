@@ -66,14 +66,14 @@ fn api_admin_actor() -> UserAccount {
             display_name: Some("API Administrator".to_string()),
             ..Default::default()
         },
-        created_at: chrono::Utc::now(),
-        updated_at: chrono::Utc::now(),
+        created_at: jiff::Timestamp::now(),
+        updated_at: jiff::Timestamp::now(),
         last_login: None,
         failed_login_attempts: 0,
         last_failed_login: None,
         login_history: vec![],
         password_change_required: false,
-        password_changed_at: chrono::Utc::now(),
+        password_changed_at: jiff::Timestamp::now(),
         allowed_ips: vec![],
         admin_notes: None,
         external_auth: None,
@@ -132,7 +132,7 @@ pub struct ApiToken {
     pub username: String,
     /// The account's `password_changed_at` when the token was issued; the
     /// token dies when the password changes.
-    pub password_changed_at: chrono::DateTime<chrono::Utc>,
+    pub password_changed_at: jiff::Timestamp,
 }
 
 impl ApiToken {
@@ -261,8 +261,8 @@ impl From<&UserAccount> for UserInfo {
             role: format!("{:?}", u.role),
             status: format!("{:?}", u.status),
             display_name: u.settings.display_name.clone(),
-            created_at: u.created_at.to_rfc3339(),
-            last_login: u.last_login.map(|t| t.to_rfc3339()),
+            created_at: u.created_at.to_string(),
+            last_login: u.last_login.map(|t| t.to_string()),
             login_count: u.login_history.len() as u32,
             revoked_app_passwords: None,
         }
@@ -339,9 +339,9 @@ pub struct AppPasswordResponse {
 pub struct RemoteAppPassword {
     pub id: String,
     pub label: String,
-    pub created_at: chrono::DateTime<chrono::Utc>,
-    pub last_used: Option<chrono::DateTime<chrono::Utc>>,
-    pub expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub created_at: jiff::Timestamp,
+    pub last_used: Option<jiff::Timestamp>,
+    pub expires_at: Option<jiff::Timestamp>,
 }
 
 /// SSO status as returned by `GET /api/sso/status`
@@ -1050,9 +1050,10 @@ async fn create_app_password(
         Ok(password) => Json(ApiResponse::success(AppPasswordResponse {
             password,
             label,
-            expires_at: req
-                .expires_days
-                .map(|d| (chrono::Utc::now() + chrono::Duration::days(d as i64)).to_rfc3339()),
+            expires_at: req.expires_days.map(|d| {
+                (jiff::Timestamp::now() + jiff::SignedDuration::from_hours(d as i64 * 24))
+                    .to_string()
+            }),
         }))
         .into_response(),
         Err(e) => api_error(StatusCode::BAD_REQUEST, e),

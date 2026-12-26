@@ -2,7 +2,7 @@
 //!
 //! Provides email distribution lists and user groups.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -105,9 +105,9 @@ pub struct Group {
     /// Group settings
     pub settings: GroupSettings,
     /// Creation time
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// Last modified time
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: Timestamp,
     /// Is group active
     pub active: bool,
 }
@@ -116,7 +116,7 @@ impl Group {
     /// Create a new group. The owner is recorded but not added as a member
     /// or manager (groups are created by server administrators).
     pub fn new(name: String, email: String, owner: String) -> Self {
-        let now = Utc::now();
+        let now = Timestamp::now();
         Self {
             display_name: name.clone(),
             name,
@@ -231,7 +231,7 @@ impl Group {
     pub fn add_member(&mut self, username: String) -> bool {
         let added = self.members.insert(canonical_username(&username));
         if added {
-            self.updated_at = Utc::now();
+            self.updated_at = Timestamp::now();
         }
         added
     }
@@ -244,7 +244,7 @@ impl Group {
         let removed = self.members.remove(&username);
         if removed {
             self.managers.remove(&username);
-            self.updated_at = Utc::now();
+            self.updated_at = Timestamp::now();
         }
         removed
     }
@@ -521,7 +521,7 @@ impl GroupManager {
                         }
                     }
                     if touched {
-                        group.updated_at = Utc::now();
+                        group.updated_at = Timestamp::now();
                         changed += 1;
                     }
                 }
@@ -796,7 +796,7 @@ impl GroupManager {
                 changed = true;
             }
             if changed {
-                group.updated_at = Utc::now();
+                group.updated_at = Timestamp::now();
             }
             Ok(((), changed))
         })

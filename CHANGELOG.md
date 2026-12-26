@@ -313,6 +313,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   installs set `httpd_can_network_connect`; apt waits for the dpkg lock.
 - CI: third-party actions pinned to full commit SHAs; images are signed only
   after the vulnerability scan passes.
+- Dependencies updated past RUSTSEC-2026-0346/0347/0348/0349 (rustls),
+  0381 (webpki-roots), 0382 (rustls-webpki), 0446/0448/0455/0552/0553/0554
+  (actix-http), 0447 (actix-web), 0592 (url), 0620 (curve25519-dalek),
+  0649/0650/0659 (serde_json), 0486 (rustix) and 0386 (tokio). The admin UI
+  uses actix-web's `cookie` 0.18 support (RUSTSEC-2026-0594), and timestamps
+  moved from the unmaintained `chrono` (RUSTSEC-2026-0543) to `jiff`; stored
+  RFC 3339 timestamps load unchanged.
 - Added automatic email encryption at rest
 - Per-user encryption key pairs
 - Secure key derivation with Argon2id

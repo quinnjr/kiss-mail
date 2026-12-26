@@ -71,7 +71,7 @@ pub struct UserKeyPair {
     /// Key version for rotation
     pub version: u32,
     /// Creation timestamp
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub created_at: jiff::Timestamp,
 }
 
 /// Decrypted session keys (held in memory during user session)
@@ -271,7 +271,7 @@ impl CryptoManager {
             salt,
             nonce,
             version: 1,
-            created_at: chrono::Utc::now(),
+            created_at: jiff::Timestamp::now(),
         })
     }
 
