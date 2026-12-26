@@ -9,7 +9,7 @@ use crate::proto::{
     write_all_until,
 };
 use crate::storage::{AuthError, Email, EmailFlags, MessageMeta, Storage};
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -1039,7 +1039,10 @@ fn build_fetch_response(
             FetchItem::InternalDate => out.extend_from_slice(
                 format!(
                     "INTERNALDATE \"{}\"",
-                    email.received_at.format("%d-%b-%Y %H:%M:%S %z")
+                    email
+                        .received_at
+                        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+                        .strftime("%d-%b-%Y %H:%M:%S %z")
                 )
                 .as_bytes(),
             ),
@@ -1170,12 +1173,12 @@ enum SearchKey {
     Header(String, String),
     Body(String),
     Text(String),
-    Since(NaiveDate),
-    Before(NaiveDate),
-    On(NaiveDate),
-    SentSince(NaiveDate),
-    SentBefore(NaiveDate),
-    SentOn(NaiveDate),
+    Since(Date),
+    Before(Date),
+    On(Date),
+    SentSince(Date),
+    SentBefore(Date),
+    SentOn(Date),
     Larger(usize),
     Smaller(usize),
     Uid(Vec<(u32, u32)>),
@@ -1192,11 +1195,11 @@ struct SearchLimits {
     max_uid: u32,
 }
 
-fn parse_search_date(tok: Option<&Tok>) -> Result<NaiveDate, String> {
+fn parse_search_date(tok: Option<&Tok>) -> Result<Date, String> {
     let s = tok
         .and_then(|t| t.as_str())
         .ok_or_else(|| "missing date".to_string())?;
-    NaiveDate::parse_from_str(s, "%d-%b-%Y").map_err(|_| format!("invalid date: {}", s))
+    Date::strptime("%d-%b-%Y", s).map_err(|_| format!("invalid date: {}", s))
 }
 
 fn parse_search_keys(toks: &[Tok], limits: &SearchLimits) -> Result<Vec<SearchKey>, String> {
@@ -1341,17 +1344,25 @@ struct SearchMsg<'a> {
     content: Option<&'a str>,
 }
 
-fn sent_date(email: &Email) -> NaiveDate {
+fn sent_date(email: &Email) -> Date {
     email
         .get_header("Date")
-        .and_then(|d| chrono::DateTime::parse_from_rfc2822(d).ok())
-        .map(|d| d.date_naive())
-        .unwrap_or_else(|| email.received_at.date_naive())
+        .and_then(|d| jiff::fmt::rfc2822::parse(d).ok())
+        .map(|d| d.date())
+        .unwrap_or_else(|| {
+            email
+                .received_at
+                .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+                .date()
+        })
 }
 
 fn eval_search(key: &SearchKey, msg: &SearchMsg) -> bool {
     let email = msg.email;
-    let internal = email.received_at.date_naive();
+    let internal = email
+        .received_at
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .date();
     match key {
         SearchKey::All => true,
         SearchKey::None => false,
@@ -2411,6 +2422,39 @@ mod tests {
         assert!(eval("1 (UNSEEN FROM example)"));
         assert!(parse_search_keys(&tokenize("FOO").unwrap(), &limits).is_err());
         assert!(parse_search_keys(&tokenize("SINCE notadate").unwrap(), &limits).is_err());
+    }
+
+    #[test]
+    fn search_dates_accept_one_and_two_digit_days() {
+        let date = |s: &str| parse_search_date(Some(&Tok::Atom(s.to_string())));
+        assert_eq!(date("7-Feb-1994").unwrap(), jiff::civil::date(1994, 2, 7));
+        assert_eq!(date("07-Feb-1994").unwrap(), jiff::civil::date(1994, 2, 7));
+        assert_eq!(date("17-feb-1994").unwrap(), jiff::civil::date(1994, 2, 17));
+        assert!(date("32-Feb-1994").is_err());
+    }
+
+    #[test]
+    fn sent_date_uses_header_offset_and_falls_back_to_received() {
+        let email = Email::new(
+            "a@b".into(),
+            vec![],
+            "Date: Mon, 7 Feb 1994 23:30:00 -0500\r\n\r\nbody\r\n".into(),
+        );
+        // Sender's local date, not the UTC date (which is already 8-Feb).
+        assert_eq!(sent_date(&email), jiff::civil::date(1994, 2, 7));
+        let mut email = Email::new("a@b".into(), vec![], "Subject: none\r\n\r\nbody\r\n".into());
+        email.received_at = "2001-03-04T05:06:07Z".parse().unwrap();
+        assert_eq!(sent_date(&email), jiff::civil::date(2001, 3, 4));
+    }
+
+    #[test]
+    fn internal_date_is_imap_date_time() {
+        let stamp: jiff::Timestamp = "2001-03-04T05:06:07Z".parse().unwrap();
+        let shown = stamp
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+            .strftime("%d-%b-%Y %H:%M:%S %z")
+            .to_string();
+        assert_eq!(shown, "04-Mar-2001 05:06:07 +0000");
     }
 
     #[test]
