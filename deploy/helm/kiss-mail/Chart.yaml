@@ -2,8 +2,8 @@ apiVersion: v2
 name: kiss-mail
 description: KISS Mail Server - Simple SMTP, IMAP, POP3 email server
 type: application
-version: 0.1.0
-appVersion: "0.1.0"
+version: 0.2.0
+appVersion: "0.2.0"
 
 keywords:
   - email
