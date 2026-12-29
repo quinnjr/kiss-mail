@@ -1,6 +1,6 @@
 [package]
 name = "kiss-mail"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.94.0"
 description = "A KISS (Keep It Simple, Stupid) SMTP, IMAP, and POP3 mail server"
