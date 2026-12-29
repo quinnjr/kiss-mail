@@ -12,7 +12,7 @@
 # -----------------------------------------------------------------------------
 # Stage 1: Build
 # -----------------------------------------------------------------------------
-FROM rust:1.94-alpine AS builder
+FROM rust:1.100-alpine AS builder
 
 WORKDIR /app
 
@@ -45,7 +45,7 @@ RUN strip /app/target/release/kiss-mail
 # -----------------------------------------------------------------------------
 # Stage 2: Runtime
 # -----------------------------------------------------------------------------
-FROM alpine:3.23 AS runtime
+FROM alpine:3.25 AS runtime
 
 ARG VERSION=dev
 ARG COMMIT=unknown

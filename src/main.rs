@@ -2166,19 +2166,19 @@ fn resolve_id_prefix<'a>(
 fn print_app_password(
     id: &str,
     label: &str,
-    created_at: chrono::DateTime<chrono::Utc>,
-    last_used: Option<chrono::DateTime<chrono::Utc>>,
-    expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    created_at: jiff::Timestamp,
+    last_used: Option<jiff::Timestamp>,
+    expires_at: Option<jiff::Timestamp>,
 ) {
     let status = match expires_at {
-        Some(expires) if chrono::Utc::now() > expires => " (EXPIRED)",
+        Some(expires) if jiff::Timestamp::now() > expires => " (EXPIRED)",
         _ => "",
     };
     let last_used = last_used
-        .map(|d| d.format("%Y-%m-%d %H:%M").to_string())
+        .map(|d| d.strftime("%Y-%m-%d %H:%M").to_string())
         .unwrap_or_else(|| "Never".to_string());
     println!("  {} - {}{}", id, label, status);
-    println!("    Created:   {}", created_at.format("%Y-%m-%d %H:%M"));
+    println!("    Created:   {}", created_at.strftime("%Y-%m-%d %H:%M"));
     println!("    Last used: {}", last_used);
 }
 

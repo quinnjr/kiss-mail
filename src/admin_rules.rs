@@ -5,7 +5,7 @@
 //! cleanup after a user is deleted (plus a purge of orphaned data), and the
 //! client IP resolution behind trusted reverse proxies.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use std::collections::{BTreeSet, HashMap};
 use std::net::IpAddr;
 use std::path::Path;
@@ -116,7 +116,7 @@ pub(crate) fn generate_session_token() -> String {
 /// Whether a session issued when the account's password was last changed at
 /// `issued_for` is still valid for `user`: the password has not changed
 /// since, and no password change is pending.
-pub(crate) fn session_is_current(issued_for: DateTime<Utc>, user: &UserAccount) -> bool {
+pub(crate) fn session_is_current(issued_for: Timestamp, user: &UserAccount) -> bool {
     user.password_changed_at <= issued_for && !user.password_change_required
 }
 
@@ -911,7 +911,7 @@ mod tests {
         user.password_change_required = true;
         assert!(!session_is_current(issued, &user));
         user.password_change_required = false;
-        user.password_changed_at = issued + chrono::Duration::seconds(1);
+        user.password_changed_at = issued + jiff::SignedDuration::from_secs(1);
         assert!(!session_is_current(issued, &user));
     }
 }

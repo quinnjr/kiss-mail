@@ -6,13 +6,13 @@
 
 use actix_web::{
     HttpRequest, HttpResponse,
-    cookie::{Cookie, SameSite},
+    cookie_0_18::{Cookie, SameSite},
     http::StatusCode,
     middleware::DefaultHeaders,
     web,
 };
-use chrono::{DateTime, Utc};
 use handlebars::Handlebars;
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::sync::Arc;
@@ -145,7 +145,7 @@ pub struct WebSession {
     pub csrf: String,
     /// The account's `password_changed_at` at login; the session dies when
     /// the password changes.
-    pub password_changed_at: DateTime<Utc>,
+    pub password_changed_at: Timestamp,
 }
 
 impl WebSession {
@@ -961,7 +961,7 @@ enum Nav {
 /// can log in, admin role, password unchanged since login and no change
 /// pending). Invalid sessions are removed.
 async fn get_session(data: &WebState, req: &HttpRequest) -> Option<WebSession> {
-    let token = req.cookie(SESSION_COOKIE)?.value().to_string();
+    let token = req.cookie_0_18(SESSION_COOKIE)?.value().to_string();
     if token.is_empty() {
         return None;
     }
@@ -1068,15 +1068,15 @@ fn strict_cookie(
     ttl: Option<Duration>,
     secure: bool,
 ) -> Cookie<'static> {
-    let mut cookie = Cookie::build(name, value.to_string())
+    let mut cookie = Cookie::build((name, value.to_string()))
         .path(path)
         .http_only(true)
         .same_site(SameSite::Strict)
         .secure(secure)
-        .finish();
+        .build();
     match ttl {
-        Some(ttl) => cookie.set_max_age(actix_web::cookie::time::Duration::seconds(
-            ttl.as_secs() as i64
+        Some(ttl) => cookie.set_max_age(actix_web::cookie_0_18::time::Duration::seconds(
+            ttl.as_secs() as i64,
         )),
         None => cookie.make_removal(),
     }
@@ -1158,7 +1158,7 @@ fn render_login(data: &WebState, error: Option<&str>) -> HttpResponse {
         .unwrap_or_else(|e| format!("Template error: {}", e));
 
     HttpResponse::Ok()
-        .cookie(login_csrf_cookie(Some(&csrf), data.secure_cookie))
+        .cookie_0_18(login_csrf_cookie(Some(&csrf), data.secure_cookie))
         .content_type("text/html; charset=utf-8")
         .body(body)
 }
@@ -1179,7 +1179,7 @@ pub async fn login_submit(
     form: web::Form<LoginForm>,
 ) -> HttpResponse {
     let cookie_csrf = req
-        .cookie(LOGIN_CSRF_COOKIE)
+        .cookie_0_18(LOGIN_CSRF_COOKIE)
         .map(|c| c.value().to_string())
         .unwrap_or_default();
     if !same_origin(&req) || !csrf_matches(&cookie_csrf, &form.csrf) {
@@ -1206,8 +1206,8 @@ pub async fn login_submit(
                 .create(WebSession::new(&user), SESSION_TTL)
                 .await;
             HttpResponse::Found()
-                .cookie(session_cookie(Some(&token), data.secure_cookie))
-                .cookie(login_csrf_cookie(None, data.secure_cookie))
+                .cookie_0_18(session_cookie(Some(&token), data.secure_cookie))
+                .cookie_0_18(login_csrf_cookie(None, data.secure_cookie))
                 .append_header(("Location", "/admin"))
                 .finish()
         }
@@ -1233,7 +1233,7 @@ pub async fn logout(
     req: HttpRequest,
     form: web::Form<CsrfForm>,
 ) -> HttpResponse {
-    if let Some(c) = req.cookie(SESSION_COOKIE)
+    if let Some(c) = req.cookie_0_18(SESSION_COOKIE)
         && let Some(session) = data.sessions.lookup(c.value()).await
     {
         if !csrf_matches(&session.csrf, &form.csrf) {
@@ -1243,7 +1243,7 @@ pub async fn logout(
     }
 
     HttpResponse::Found()
-        .cookie(session_cookie(None, data.secure_cookie))
+        .cookie_0_18(session_cookie(None, data.secure_cookie))
         .append_header(("Location", "/admin/login"))
         .finish()
 }
@@ -1336,7 +1336,7 @@ fn render_account_page(data: &WebState, page: AccountPage<'_>, status: StatusCod
 
     let cookie = account_csrf_cookie((!changed).then_some(csrf.as_str()), data.secure_cookie);
     HttpResponse::build(status)
-        .cookie(cookie)
+        .cookie_0_18(cookie)
         .content_type("text/html; charset=utf-8")
         .body(body)
 }
@@ -1384,7 +1384,7 @@ pub async fn account_password_submit(
     };
 
     let cookie_csrf = req
-        .cookie(ACCOUNT_CSRF_COOKIE)
+        .cookie_0_18(ACCOUNT_CSRF_COOKIE)
         .map(|c| c.value().to_string())
         .unwrap_or_default();
     if !same_origin(&req) || !csrf_matches(&cookie_csrf, &form.csrf) {
@@ -1520,7 +1520,7 @@ pub async fn sso_callback(
     // SameSite=Strict the cookie would not be sent on a redirect chain that
     // started on the identity provider's site.
     HttpResponse::Ok()
-        .cookie(session_cookie(Some(&token), data.secure_cookie))
+        .cookie_0_18(session_cookie(Some(&token), data.secure_cookie))
         .content_type("text/html; charset=utf-8")
         .body(
             "<!DOCTYPE html><html><head><meta http-equiv=\"refresh\" content=\"0;url=/admin\">\
@@ -1605,7 +1605,7 @@ pub async fn users_list(
             is_current_user: u.username == session.username,
             last_login: u
                 .last_login
-                .map(|t| t.format("%Y-%m-%d %H:%M").to_string())
+                .map(|t| t.strftime("%Y-%m-%d %H:%M").to_string())
                 .unwrap_or_else(|| "Never".to_string()),
         })
         .collect();
@@ -2494,7 +2494,7 @@ mod tests {
         WebSession {
             username: "admin".into(),
             csrf: "tok".into(),
-            password_changed_at: Utc::now(),
+            password_changed_at: Timestamp::now(),
         }
     }
 
@@ -2903,7 +2903,7 @@ mod tests {
 
         let req = actix_test::TestRequest::get()
             .uri("/admin")
-            .cookie(Cookie::new(SESSION_COOKIE, "admin1"))
+            .cookie_0_18(Cookie::new(SESSION_COOKIE, "admin1"))
             .to_request();
         let resp = actix_test::call_service(&app, req).await;
         assert_eq!(resp.status(), StatusCode::FOUND);
@@ -2915,7 +2915,7 @@ mod tests {
         ($app:expr, $token:expr) => {{
             let req = actix_test::TestRequest::get()
                 .uri("/admin")
-                .cookie(Cookie::new(SESSION_COOKIE, $token.to_string()))
+                .cookie_0_18(Cookie::new(SESSION_COOKIE, $token.to_string()))
                 .to_request();
             actix_test::call_service($app, req).await.status() == StatusCode::OK
         }};
@@ -2972,7 +2972,7 @@ mod tests {
         // Logout without the CSRF token is refused and keeps the session.
         let req = actix_test::TestRequest::post()
             .uri("/admin/logout")
-            .cookie(Cookie::new(SESSION_COOKIE, token.clone()))
+            .cookie_0_18(Cookie::new(SESSION_COOKIE, token.clone()))
             .set_form([("csrf", "wrong")])
             .to_request();
         assert_eq!(
@@ -2983,14 +2983,14 @@ mod tests {
 
         let req = actix_test::TestRequest::post()
             .uri("/admin/logout")
-            .cookie(Cookie::new(SESSION_COOKIE, token.clone()))
+            .cookie_0_18(Cookie::new(SESSION_COOKIE, token.clone()))
             .set_form([("csrf", csrf.as_str())])
             .to_request();
         let resp = actix_test::call_service(&app, req).await;
         assert_eq!(resp.status(), StatusCode::FOUND);
         let cleared = resp
             .response()
-            .cookies()
+            .cookies_0_18()
             .find(|c| c.name() == SESSION_COOKIE)
             .expect("removal cookie");
         assert_eq!(cleared.value(), "");
@@ -3009,7 +3009,7 @@ mod tests {
             )
             .await;
             resp.response()
-                .cookies()
+                .cookies_0_18()
                 .find(|c| c.name() == LOGIN_CSRF_COOKIE)
                 .expect("login csrf cookie")
                 .value()
@@ -3041,7 +3041,7 @@ mod tests {
             .uri("/admin/login")
             .insert_header(("Host", "admin.example.com"))
             .insert_header(("Origin", "https://evil.example"))
-            .cookie(Cookie::new(LOGIN_CSRF_COOKIE, login_csrf.clone()))
+            .cookie_0_18(Cookie::new(LOGIN_CSRF_COOKIE, login_csrf.clone()))
             .set_form([
                 ("username", "admin1"),
                 ("password", "password123"),
@@ -3057,7 +3057,7 @@ mod tests {
             .uri("/admin/login")
             .insert_header(("Host", "admin.example.com"))
             .insert_header(("Origin", "https://admin.example.com"))
-            .cookie(Cookie::new(LOGIN_CSRF_COOKIE, login_csrf.clone()))
+            .cookie_0_18(Cookie::new(LOGIN_CSRF_COOKIE, login_csrf.clone()))
             .set_form([
                 ("username", "admin1"),
                 ("password", "password123"),
@@ -3068,7 +3068,7 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::FOUND);
         let cookie = resp
             .response()
-            .cookies()
+            .cookies_0_18()
             .find(|c| c.name() == SESSION_COOKIE)
             .expect("session cookie");
         assert_eq!(cookie.http_only(), Some(true));
@@ -3097,7 +3097,7 @@ mod tests {
 
         let req = actix_test::TestRequest::post()
             .uri("/admin/login")
-            .cookie(Cookie::new(LOGIN_CSRF_COOKIE, login_csrf.clone()))
+            .cookie_0_18(Cookie::new(LOGIN_CSRF_COOKIE, login_csrf.clone()))
             .set_form([
                 ("username", "Admin1"),
                 ("password", "password123"),
@@ -3112,7 +3112,7 @@ mod tests {
         );
         assert!(
             resp.response()
-                .cookies()
+                .cookies_0_18()
                 .all(|c| c.name() != SESSION_COOKIE)
         );
     }
@@ -3130,7 +3130,7 @@ mod tests {
             assert_eq!(resp.status(), StatusCode::OK);
             let cookie = resp
                 .response()
-                .cookies()
+                .cookies_0_18()
                 .find(|c| c.name() == ACCOUNT_CSRF_COOKIE)
                 .expect("account csrf cookie");
             assert_eq!(cookie.path(), Some("/account"));
@@ -3161,7 +3161,7 @@ mod tests {
             .uri("/account/password")
             .insert_header(("Host", "mail.example.com"))
             .insert_header(("Origin", "https://mail.example.com"))
-            .cookie(Cookie::new(ACCOUNT_CSRF_COOKIE, csrf_cookie.to_string()))
+            .cookie_0_18(Cookie::new(ACCOUNT_CSRF_COOKIE, csrf_cookie.to_string()))
             .set_form(fields)
     }
 
@@ -3280,7 +3280,7 @@ mod tests {
             .uri("/account/password")
             .insert_header(("Host", "mail.example.com"))
             .insert_header(("Origin", "https://evil.example"))
-            .cookie(Cookie::new(ACCOUNT_CSRF_COOKIE, token.clone()))
+            .cookie_0_18(Cookie::new(ACCOUNT_CSRF_COOKIE, token.clone()))
             .set_form(change_fields(&token, "bob", "password123"))
             .to_request();
         assert_eq!(
@@ -3325,7 +3325,7 @@ mod tests {
 
         let req = actix_test::TestRequest::post()
             .uri("/admin/users/new")
-            .cookie(Cookie::new(SESSION_COOKIE, token.clone()))
+            .cookie_0_18(Cookie::new(SESSION_COOKIE, token.clone()))
             .set_form([("username", "mallory"), ("password", "password123")])
             .to_request();
         let resp = actix_test::call_service(&app, req).await;
@@ -3335,7 +3335,7 @@ mod tests {
         // Same request with the token succeeds (display name saved too).
         let req = actix_test::TestRequest::post()
             .uri("/admin/users/new")
-            .cookie(Cookie::new(SESSION_COOKIE, token))
+            .cookie_0_18(Cookie::new(SESSION_COOKIE, token))
             .set_form([
                 ("username", "mallory"),
                 ("password", "password123"),
@@ -3359,7 +3359,7 @@ mod tests {
 
         let req = actix_test::TestRequest::post()
             .uri("/admin/users/new")
-            .cookie(Cookie::new(SESSION_COOKIE, token))
+            .cookie_0_18(Cookie::new(SESSION_COOKIE, token))
             .set_form([
                 ("username", "boss"),
                 ("password", "password123"),
@@ -3390,7 +3390,7 @@ mod tests {
         // The form shows every status with the current one selected.
         let req = actix_test::TestRequest::get()
             .uri("/admin/users/bob")
-            .cookie(Cookie::new(SESSION_COOKIE, token.clone()))
+            .cookie_0_18(Cookie::new(SESSION_COOKIE, token.clone()))
             .to_request();
         let resp = actix_test::call_service(&app, req).await;
         assert_eq!(resp.status(), StatusCode::OK);
@@ -3418,7 +3418,7 @@ mod tests {
         // Saving an unrelated change keeps the account locked.
         let req = actix_test::TestRequest::post()
             .uri("/admin/users/bob")
-            .cookie(Cookie::new(SESSION_COOKIE, token.clone()))
+            .cookie_0_18(Cookie::new(SESSION_COOKIE, token.clone()))
             .set_form([
                 ("username", "bob"),
                 ("display_name", "Bob"),
@@ -3437,7 +3437,7 @@ mod tests {
         // A stale form (rendered while active) does not re-activate either.
         let req = actix_test::TestRequest::post()
             .uri("/admin/users/bob")
-            .cookie(Cookie::new(SESSION_COOKIE, token))
+            .cookie_0_18(Cookie::new(SESSION_COOKIE, token))
             .set_form([
                 ("username", "bob"),
                 ("status", "active"),
@@ -3469,7 +3469,7 @@ mod tests {
 
         let req = actix_test::TestRequest::post()
             .uri("/admin/users/bob")
-            .cookie(Cookie::new(SESSION_COOKIE, token.clone()))
+            .cookie_0_18(Cookie::new(SESSION_COOKIE, token.clone()))
             .set_form([
                 ("username", "bob"),
                 ("password", "new-password-1"),
@@ -3485,7 +3485,7 @@ mod tests {
         // A failing step is shown and answered with 400.
         let req = actix_test::TestRequest::post()
             .uri("/admin/users/bob")
-            .cookie(Cookie::new(SESSION_COOKIE, token))
+            .cookie_0_18(Cookie::new(SESSION_COOKIE, token))
             .set_form([
                 ("username", "bob"),
                 ("password", "short"),
@@ -3521,7 +3521,7 @@ mod tests {
 
         let req = actix_test::TestRequest::post()
             .uri("/admin/users/bob/delete")
-            .cookie(Cookie::new(SESSION_COOKIE, token))
+            .cookie_0_18(Cookie::new(SESSION_COOKIE, token))
             .set_form([("csrf", csrf.as_str())])
             .to_request();
         let resp = actix_test::call_service(&app, req).await;
@@ -3550,7 +3550,7 @@ mod tests {
 
         let req = actix_test::TestRequest::post()
             .uri("/admin/groups/team/members")
-            .cookie(Cookie::new(SESSION_COOKIE, token))
+            .cookie_0_18(Cookie::new(SESSION_COOKIE, token))
             .set_form([("username", "ghost"), ("csrf", csrf.as_str())])
             .to_request();
         let resp = actix_test::call_service(&app, req).await;
@@ -3574,7 +3574,7 @@ mod tests {
         let app = app!(data);
         let req = actix_test::TestRequest::post()
             .uri("/admin/groups/new")
-            .cookie(Cookie::new(SESSION_COOKIE, token))
+            .cookie_0_18(Cookie::new(SESSION_COOKIE, token))
             .set_form([
                 ("name", "ops"),
                 ("email", "ops@example.com"),
@@ -3675,7 +3675,7 @@ mod tests {
 
     fn session_cookie_of(resp: &actix_web::dev::ServiceResponse) -> Option<String> {
         resp.response()
-            .cookies()
+            .cookies_0_18()
             .find(|c| c.name() == SESSION_COOKIE && !c.value().is_empty())
             .map(|c| c.value().to_string())
     }

@@ -588,7 +588,10 @@ fn received_header(session: &SmtpSession, hostname: &str, recipients: &[String])
         with,
         uuid::Uuid::new_v4().simple(),
         for_clause,
-        chrono::Utc::now().to_rfc2822()
+        jiff::fmt::rfc2822::to_string(
+            &jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        )
+        .unwrap_or_default()
     )
 }
 
