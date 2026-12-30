@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Building from source now needs Rust 1.95 or later (was 1.94), because tokio
+  1.55 uses `parking_lot` 0.13. The Docker image already builds with 1.100.
+
 ## [0.2.0] - 2026-12-29
 
 ### Added
